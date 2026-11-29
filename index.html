@@ -5,7 +5,7 @@
 ['orderLinksHtml','orderExtraBtnsHtml','addonBannerHtml','customerSearchHtml'].forEach(function(k){ if(!window[k]) window[k] = function(){ return ''; }; });
 if(!window.discountExtraFields) window.discountExtraFields = function(){ return {}; };
 if(!window.customerLabel) window.customerLabel = function(c){ return (c && c.name) || ''; };
-if(!window.fmtPhone) window.fmtPhone = function(p){ return p || ''; };
+if(!window.fmtPhone) window.fmtPhone = function(p){ return p || '';h };
 </script>
 
 <meta charset="UTF-8">
@@ -2001,9 +2001,9 @@ function renderCobroModal(o, method){
       <input type="number" id="mxCash" placeholder="0" oninput="updateMixedTotal(${o.total})">
       <label>QR / transferencia</label>
       <input type="number" id="mxQr" placeholder="0" oninput="updateMixedTotal(${o.total})">
-      <label>Tarjeta (antes del recargo)</label>
+      <label>Tarjeta · Datáfono (monto cobrado, incluye comisión 5%)</label>
       <input type="number" id="mxCard" placeholder="0" oninput="updateMixedTotal(${o.total})">
-      <div class="item-meta" style="margin-top:6px">Cobrado: <span id="mxSum" class="item-name" style="font-size:14px">$0</span> de ${fmt(o.total)} · <span id="mxDiff"></span></div>
+      <div id="mxSur" class="item-meta" style="margin-top:6px"></div><div class="item-meta" style="margin-top:6px">Cobrado: <span id="mxSum" class="item-name" style="font-size:14px">$0</span> de ${fmt(o.total)} · <span id="mxDiff"></span></div>
       <div class="modal-actions">
         <button class="secondary" onclick="closeModal()">Cancelar</button>
         <button class="primary" id="mxBtn" onclick="confirmMixedPayment('${o.id}')">✅ Confirmar pago mixto</button>
@@ -2017,12 +2017,12 @@ window.mixedLegs = function(){
   const cash = Number(document.getElementById('mxCash').value)||0;
   const qr = Number(document.getElementById('mxQr').value)||0;
   const card = Number(document.getElementById('mxCard').value)||0;
-  return { cash, qr, card, cardCharged: Math.round(card*(1+DATAFONO_RECARGO)) };
+  const surcharge = card>0 ? card - Math.round(card/(1+DATAFONO_RECARGO)) : 0; return { cash, qr, card, cardCharged: card, surcharge };
 };
 window.updateMixedTotal = function(total){
   const L = mixedLegs();
   const sum = L.cash + L.qr + L.cardCharged;
-  document.getElementById('mxSum').textContent = fmt(sum);
+  document.getElementById('mxSum').textContent = fmt(sum); document.getElementById('mxSur').textContent = L.card>0 ? `Datáfono: tarjeta ${fmt(L.card)} incluye comisión 5% de ${fmt(L.surcharge)} (base ${fmt(L.card-L.surcharge)})` : '';
   const diff = total - sum;
   document.getElementById('mxDiff').textContent = Math.abs(diff)<1 ? 'cuadra ✔' : (diff>0 ? `faltan ${fmt(diff)}` : `sobran ${fmt(-diff)}`);
 };
@@ -2048,7 +2048,7 @@ window.confirmMixedPayment = async function(orderId){
     paymentMethod: primary,
     paymentMethodLabel: 'Mixto: ' + labels.join(' + '),
     paymentAmount: primaryAmt,
-    mixed: true,
+    mixed: true, datafonoSurcharge: L.card>0 ? L.surcharge : 0,
     extraPayments: extras,
     paidAt: now,
     paidDate: today,
