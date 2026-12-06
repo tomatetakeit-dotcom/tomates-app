@@ -10,6 +10,7 @@
 <link rel="apple-touch-icon" href="brand/icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
 <style>
   :root { --red:#FF3035; --ink:#111111; --paper:#ffffff; --bg:#f6f6f6; --line:#e3e3e3; --muted:#666; --ok:#1a9b4b; }
   @media (prefers-color-scheme: dark){ :root { --ink:#f4f4f4; --paper:#1a1a1a; --bg:#111; --line:#333; --muted:#aaa; } }
@@ -82,6 +83,7 @@
 <div class="bar" id="bar" hidden><button type="button" id="barBtn"></button></div>
 <div class="sheet-bg" id="sheetBg" role="dialog" aria-modal="true"><div class="sheet" id="sheet"></div></div>
 
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/dist/umd/supabase.js"></script>
 <script>
 (function(){
@@ -171,7 +173,10 @@
         ${mesa ? '' : `<label for="fWa">Tu usuario de WhatsApp</label><input id="fWa" autocapitalize="none" spellcheck="false" placeholder="@usuario" maxlength="31" value="${esc(me.waUser)}">
         <label for="fPhone">Celular (opcional)</label><input id="fPhone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="3001234567" maxlength="14" value="${esc(me.phone)}">
         <div class="hint">Con tu usuario de WhatsApp o tu celular te avisamos cómo va el pedido.</div>`}
-        ${!mesa && type==='domicilio' ? `<label for="fAddr">Dirección *</label><input id="fAddr" autocomplete="street-address" maxlength="200" placeholder="Calle, número, barrio, apto e indicaciones" value="${esc(me.address)}">
+        ${!mesa && type==='domicilio' ? `<label>Marca tu ubicación en el mapa *</label>
+<div id="fMap" style="height:260px;border-radius:12px;border:1.5px solid var(--line);margin-top:6px"></div>
+<div class="seg" style="margin-top:8px"><button type="button" class="chip" id="fGeo">📍 Usar mi ubicación</button><span class="hint" id="fPinTxt">Toca el mapa donde está tu casa</span></div>
+<label for="fAddr">Torre, apartamento y urbanización *</label><input id="fAddr" autocomplete="street-address" maxlength="200" placeholder="Ej: T4 906, Villa Romera Campestre" value="${esc(me.address)}">
           <div class="hint">El valor del domicilio te lo confirmamos por WhatsApp.</div>` : ''}
         <label for="fNote">Notas (opcional)</label><textarea id="fNote" maxlength="300" placeholder="Ej: sin cebolla, salsas aparte"></textarea>
         <label for="fPay">¿Cómo vas a pagar?</label>
@@ -182,13 +187,36 @@
         <button class="secondary" type="button" id="fBack">Seguir viendo el menú</button>
       </form>`);
     $('#fPay').value = me.pay || 'efectivo';
+initMap();
     $('#sheet').querySelectorAll('[data-li]').forEach(b=>b.onclick=()=>{ keep(); cart[+b.dataset.li].qty = Math.min(20, cart[+b.dataset.li].qty+1); render(); openCart(); });
     $('#sheet').querySelectorAll('[data-ld]').forEach(b=>b.onclick=()=>{ keep(); const l = cart[+b.dataset.ld]; l.qty--; if(l.qty<=0) cart.splice(+b.dataset.ld,1); render(); if(cart.length) openCart(); else closeSheet(); });
     $('#sheet').querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{ keep(); me.type = b.dataset.t; openCart(); });
     $('#fBack').onclick = ()=>{ keep(); closeSheet(); };
     $('#f').onsubmit = (e)=>{ e.preventDefault(); send(); };
   }
-  function keep(){
+  let pin = null, pinMap = null, pinMarker = null;
+const ZONE_CENTER = [6.1515, -75.6005];
+function setPin(ll){ pin = { lat: +ll.lat.toFixed(7), lng: +ll.lng.toFixed(7) }; const t = document.getElementById('fPinTxt'); if(t) t.textContent = 'Punto marcado ✓'; }
+function initMap(){
+const box = document.getElementById('fMap');
+if(!box || typeof L === 'undefined') return;
+if(pinMap){ pinMap.remove(); pinMap = null; }
+pinMap = L.map(box).setView(pin ? [pin.lat, pin.lng] : ZONE_CENTER, pin ? 17 : 16);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(pinMap);
+pinMarker = L.marker(pin ? [pin.lat, pin.lng] : ZONE_CENTER, { draggable: true }).addTo(pinMap);
+if(pin) document.getElementById('fPinTxt').textContent = 'Punto marcado ✓';
+pinMarker.on('dragend', ()=>{ setPin(pinMarker.getLatLng()); });
+pinMap.on('click', (e)=>{ pinMarker.setLatLng(e.latlng); setPin(e.latlng); });
+const geo = document.getElementById('fGeo');
+if(geo) geo.onclick = ()=>{
+if(!navigator.geolocation) return;
+navigator.geolocation.getCurrentPosition((pos)=>{ const ll = L.latLng(pos.coords.latitude, pos.coords.longitude); pinMarker.setLatLng(ll); pinMap.setView(ll, 17); setPin(ll); },
+()=>{ document.getElementById('fErr').textContent = 'No pudimos leer tu ubicación. Toca el mapa para marcarla.'; },
+{ enableHighAccuracy: true, timeout: 10000 });
+};
+setTimeout(()=>{ pinMap && pinMap.invalidateSize(); }, 150);
+}
+function keep(){
     const v = (id)=>{ const el = document.getElementById(id); return el ? el.value : null; };
     if(v('fName')!==null) me.name = v('fName').trim();
     if(v('fWa')!==null) me.waUser = v('fWa').trim();
@@ -211,9 +239,10 @@
       if(phone && !(phone.length===10 || (phone.length===12 && phone.startsWith('57')))) return err('El celular debe tener 10 dígitos.', 'fPhone');
       if(!wa && !phone) return err('Escribe tu usuario de WhatsApp o tu celular para avisarte.', 'fWa');
     }
-    if(type==='domicilio' && me.address.length < 6) return err('Escribe la dirección completa.', 'fAddr');
+    if(type==='domicilio' && !pin) return err('Marca tu ubicación en el mapa.');
+if(type==='domicilio' && me.address.length < 6) return err('Escribe la torre, el apartamento y la urbanización.', 'fAddr');
     sending = true; const btn = $('#fSend'); btn.disabled = true; btn.textContent = 'Enviando…';
-    const payload = { type, spot: mesa, name: me.name, waUser: type==='local' ? '' : wa, phone: type==='local' ? '' : phone, address: type==='domicilio' ? me.address : '', note: $('#fNote').value.trim(), pay: me.pay,
+    const payload = { type, spot: mesa, lat: (type==='domicilio' && pin) ? pin.lat : null, lng: (type==='domicilio' && pin) ? pin.lng : null, name: me.name, waUser: type==='local' ? '' : wa, phone: type==='local' ? '' : phone, address: type==='domicilio' ? me.address : '', note: $('#fNote').value.trim(), pay: me.pay,
       items: cart.map(l=> l.type==='mitad' ? { type:'mitad', a:l.a, b:l.b, qty:l.qty } : { productId:l.productId, qty:l.qty }) };
     const { data, error } = await sb.rpc('submit_web_order', { p: payload });
     sending = false;
