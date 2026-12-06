@@ -30,6 +30,9 @@
   .banner { background:#fff3f3; color:#111; border-left:4px solid var(--red); padding:10px 12px; border-radius:8px; margin:14px 0; font-size:14.5px; }
   .cats { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; padding:12px 0 6px; }
   .cats .chip { min-height:64px; border-radius:14px; padding:10px 12px; text-align:left; display:flex; flex-direction:column; justify-content:center; gap:2px; font-size:15px; }
+  .cats .chip { padding:0; overflow:hidden; align-items:stretch; }
+  .cats .chip img { width:100%; aspect-ratio:4/3; object-fit:cover; display:block; }
+  .cats .chip .ct { display:flex; flex-direction:column; gap:2px; padding:8px 10px; }
   .cats .chip small { font-weight:500; font-size:12px; opacity:.8; }
   .chip { flex:0 0 auto; min-height:40px; padding:0 14px; border-radius:999px; border:1.5px solid var(--line); background:var(--paper); color:var(--ink); font-weight:700; font-size:14px; }
   .chip.on { background:var(--red); border-color:var(--red); color:#111; }
@@ -121,9 +124,11 @@
   function addLine(l){ const k = lineKey(l); const ex = cart.find(x=>lineKey(x)===k); if(ex) ex.qty = Math.min(20, ex.qty+1); else cart.push(Object.assign({ qty:1 }, l)); render(); }
   function qtyOf(id){ return cart.filter(l=>l.type!=='mitad' && l.productId===id).reduce((s,l)=>s+l.qty,0); }
 
+  const CAT_IMG = { pizzas4:'assets/menu/pizza-x4.webp', pizzax4:'assets/menu/pizza-x4.webp', pizzas:'assets/menu/pizza-x6.webp', pizzas6:'assets/menu/pizza-x6.webp', pizzax6:'assets/menu/pizza-x6.webp', bebidas:'assets/menu/bebidas.webp', congelados:'assets/menu/congelados.webp', adiciones:'assets/menu/adiciones.webp', postres:'assets/menu/postres.webp', sanduches:'assets/menu/sanduches.webp' };
+  function catImage(c){ return CAT_IMG[String(c).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'')] || ''; }
   function render(){
     const cs = cats();
-    $('#cats').innerHTML = cs.map(c=>{ const n = menu.filter(p=>p.category===c).length; return `<button type="button" class="chip${cat===c?' on':''}" data-c="${esc(c)}">${esc(c)}<small>${n} ${n===1?'producto':'productos'}</small></button>`; }).join('');
+    $('#cats').innerHTML = cs.map(c=>{ const n = menu.filter(p=>p.category===c).length; const img = catImage(c); return `<button type="button" class="chip${cat===c?' on':''}" data-c="${esc(c)}">${img?`<img src="${img}" alt="" loading="lazy">`:''}<span class="ct">${esc(c)}<small>${n} ${n===1?'producto':'productos'}</small></span></button>`; }).join('');
     $('#cats').querySelectorAll('.chip').forEach(b=>b.onclick=()=>{ cat = b.dataset.c; const el = document.getElementById('sec-'+cs.indexOf(cat)); if(el) el.scrollIntoView({ behavior:'smooth', block:'start' }); render(); });
     $('#menu').innerHTML = cs.map((c,i)=>`<section class="sec" id="sec-${i}"><h2>${esc(c)}</h2>${menu.filter(p=>p.category===c).map(p=>{
       const q = qtyOf(p.id);
