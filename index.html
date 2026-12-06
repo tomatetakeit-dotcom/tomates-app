@@ -622,7 +622,7 @@ body.kds-wide main { max-width: 1500px; }
     ingredients:'ingredients', recipes:'recipes', products:'products', purchases:'purchases',
     orders:'orders', expenses:'expenses', counts:'counts', customers:'customers',
     categories:'categories', editRequests:'edit_requests', cashRegister:'cash_register',
-    pendingExpenses:'pending_expenses', cashMovements:'cash_movements', config:'config'
+    pendingExpenses:'pending_expenses', cashMovements:'cash_movements', config:'config', suppliers:'suppliers'
   };
 
   // Captura el tipo de enlace (invitación o recuperación) antes de que la librería limpie la URL
@@ -892,7 +892,7 @@ body.kds-wide main { max-width: 1500px; }
 <script>
 /* ---------------- state ---------------- */
 let db = null;
-const state = { ingredients: [], recipes: [], products: [], purchases: [], orders: [], expenses: [], counts: [], customers: [], config: {}, categories: [], roles: [], editRequests: [], cashRegister: [], pendingExpenses: [], cashMovements: [] };
+const state = { ingredients: [], suppliers: [], recipes: [], products: [], purchases: [], orders: [], expenses: [], counts: [], customers: [], config: {}, categories: [], roles: [], editRequests: [], cashRegister: [], pendingExpenses: [], cashMovements: [] };
 const unsub = [];
 
 function fmt(n){ n = Number(n)||0; return '$' + Math.round(n).toLocaleString('es-CO'); }
@@ -951,7 +951,7 @@ function resizeImageToDataUrl(file, maxDim, quality){
   });
 }
 function paymentMethodLabel(m){
-  return { efectivo:'Efectivo', transferencia:'Transferencia', tarjeta:'Tarjeta/Datáfono', otro:'Otro' }[m] || m || '';
+  return { efectivo:'Efectivo', transferencia:'Transferencia', tarjeta:'Tarjeta/Datáfono', otro:'Otro', caja_mayor:'Caja mayor' }[m] || m || '';
 }
 
 /* ---------------- tabs ---------------- */
@@ -1015,7 +1015,7 @@ async function initDb(){
   }
   document.getElementById('dbStatus').textContent = 'Datos compartidos en vivo';
   sub('ingredients'); sub('recipes'); sub('products'); sub('purchases'); sub('orders'); sub('expenses'); sub('counts'); sub('customers'); sub('categories');
-  sub('roles'); sub('editRequests'); sub('cashRegister'); sub('pendingExpenses'); sub('cashMovements');
+  sub('roles'); sub('editRequests'); sub('cashRegister'); sub('pendingExpenses'); sub('cashMovements'); sub('suppliers');
   db.doc('config/settings').onSnapshot(snap=>{
     state.config = snap.exists ? snap.data() : {};
   }, err=>console.error('config', err));
@@ -1214,7 +1214,7 @@ function renderOrders(){
     const st = o.status==='entregado' ? 'entregado' : (o.status==='listo' ? 'listo' : 'pendiente');
     const itemsTxt = (o.items||[]).map(it=>`${it.qty}× ${it.name}`).join(', ');
     const myPendingRequest = state.editRequests.find(r=>r.orderId===o.id && r.status==='pendiente');
-    const title = o.customerName ? o.customerName : (o.spot || (o.orderType==='llevar' ? 'Para llevar' : ('Pedido #'+(o.id||'').slice(0,5))));
+    const title = o.customerName ? o.customerName : (o.spot || (o.orderType==='llevar' ? 'Para llevar' : ('Pedido #'+orderNo(o))));
     const pill = o.webStatus==='por_confirmar' ? '<span class="pill warn">🌐 Web · por confirmar</span>' : st==='entregado' ? '<span class="pill good">Entregado</span>'
       : st==='listo' ? '<span class="pill ready">Listo</span>'
       : (o.kitchenStage==='horno' ? '<span class="pill warn">🔥 En horno</span>' : o.kitchenStage==='preparacion' ? '<span class="pill warn">🔪 En preparación</span>' : '<span class="pill warn">🧾 En cola</span>');
@@ -1237,7 +1237,7 @@ function renderOrders(){
         <div class="item-name" style="font-size:15.5px">${title}</div>
         ${pill}
       </div>
-      <div class="item-meta">#${(o.id||'').slice(0,5)} · ${fmtOrderDateTime(o)}</div>
+      <div class="item-meta">#${orderNo(o)} · ${fmtOrderDateTime(o)}</div>
       <div class="item-meta" style="margin-top:6px;color:var(--fg)">${itemsTxt}</div>
       ${o.orderType==='local' && o.spot ? `<div class="item-meta" style="color:var(--fg);font-weight:700">🍽️ ${esc(o.spot)}</div>`:''}
       ${o.orderType==='llevar' ? `<div class="item-meta" style="color:var(--fg);font-weight:700">🥡 Para llevar (recoge en el local)</div>`:''}
@@ -2455,8 +2455,7 @@ function openPurchaseModal(){
         <div style="display:flex;gap:6px"><input id="puTotal" type="number" step="0.01" placeholder="80000" style="flex:1"><button type="button" class="ghost" onclick="startVoiceInput('puTotal',true)">🎤</button></div>
       </div>
     </div>
-    <label>Proveedor (opcional)</label>
-    <div style="display:flex;gap:6px"><input id="puProvider" placeholder="Distribuidora XYZ" style="flex:1"><button type="button" class="ghost" onclick="startVoiceInput('puProvider')">🎤</button></div>
+    ${supplierPickerHtml('pu')}
     <div id="puCategoryBlock"></div>
     <label>Método de pago</label>
     <select id="puPayMethod">
@@ -2464,6 +2463,7 @@ function openPurchaseModal(){
       <option value="transferencia">Transferencia</option>
       <option value="tarjeta">Tarjeta / Datáfono</option>
       <option value="otro">Otro</option>
+      <option value="caja_mayor">Caja mayor (admin)</option>
     </select>
     <label>Fecha</label><input id="puDate" type="date" value="${todayStr()}">
     <div class="modal-actions">
@@ -2474,21 +2474,59 @@ function openPurchaseModal(){
   modalBg.classList.add('open');
   renderCategoryBlock('pu', 'compras');
 }
+/* ---------- PROVEEDORES: catálogo único para compras y gastos ---------- */
+const supNorm = s => String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+function supplierPickerHtml(p){
+  return `<label>Proveedor (opcional)</label>
+    <input id="${p}Prov" list="${p}ProvList" placeholder="Escribe o elige un proveedor" autocomplete="off" oninput="fillSupplierFields('${p}')">
+    <datalist id="${p}ProvList">${(state.suppliers||[]).map(s=>`<option value="${String(s.name||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}">`).join('')}</datalist>
+    <div class="grid2">
+      <div><label>NIT</label><input id="${p}ProvNit" placeholder="Solo si es nuevo"></div>
+      <div><label>Teléfono</label><input id="${p}ProvTel" placeholder="Solo si es nuevo"></div>
+    </div>`;
+}
+function fillSupplierFields(p){
+  const name = supNorm(document.getElementById(p+'Prov').value);
+  const s = (state.suppliers||[]).find(x=>supNorm(x.name)===name);
+  if(!s) return;
+  const nit = document.getElementById(p+'ProvNit'), tel = document.getElementById(p+'ProvTel');
+  if(!nit.value) nit.value = s.nit||'';
+  if(!tel.value) tel.value = s.phone||'';
+}
+// Devuelve el proveedor elegido; si es nuevo lo crea una sola vez en la base.
+async function resolveSupplier(p){
+  const raw = document.getElementById(p+'Prov').value.trim();
+  if(!raw) return { provider:'', supplierId:null };
+  const nit = document.getElementById(p+'ProvNit').value.trim();
+  const phone = document.getElementById(p+'ProvTel').value.trim();
+  const s = (state.suppliers||[]).find(x=>supNorm(x.name)===supNorm(raw));
+  if(s){
+    const patch = {};
+    if(nit && nit!==(s.nit||'')) patch.nit = nit;
+    if(phone && phone!==(s.phone||'')) patch.phone = phone;
+    if(Object.keys(patch).length){ try{ await db.collection('suppliers').doc(s.id).update(patch); }catch(e){ toast('No pude actualizar los datos del proveedor'); } }
+    return { provider: s.name, supplierId: s.id };
+  }
+  const ref = await db.collection('suppliers').add({ name: raw, nit, phone });
+  return { provider: raw, supplierId: ref.id };
+}
+// Número de pedido: consecutivo mensual (AAMM-0001); si no existe, los 5 primeros caracteres del ID
+function orderNo(o){ return (o && o.numero) || String((o && o.id) || '').slice(0,5); }
 async function savePurchase(){
   if(!db) return;
   const ingId = document.getElementById('puIng').value;
   const qty = Number(document.getElementById('puQty').value)||0;
   const totalCost = Number(document.getElementById('puTotal').value)||0;
-  const provider = document.getElementById('puProvider').value.trim();
   const date = document.getElementById('puDate').value || todayStr();
   const paymentMethod = document.getElementById('puPayMethod').value;
   if(qty<=0) return;
+  const sup = await resolveSupplier('pu');
   const ing = ingredientById(ingId);
   const unitCost = totalCost/qty;
   const catInfo = readCategorySelection('pu');
   await db.collection('purchases').add({
     ingredientId: ingId, ingredientName: ing?ing.name:'', unit: ing?ing.unit:'',
-    qty, totalCost, unitCost, provider, date, paymentMethod,
+    qty, totalCost, unitCost, provider: sup.provider, supplierId: sup.supplierId, date, paymentMethod,
     category: catInfo.categoryName, subcategory: catInfo.subcategoryName,
   });
   await db.collection('ingredients').doc(ingId).update({
@@ -2656,7 +2694,7 @@ function openExpenseModal(prefill){
   prefill = prefill || null;
   completingPendingId = prefill && prefill.pendingId ? prefill.pendingId : null;
   const pm = prefill ? (prefill.paymentMethod||'') : 'efectivo';
-  const payOpts = [['efectivo','Efectivo'],['transferencia','Transferencia'],['tarjeta','Tarjeta / Datáfono'],['otro','Otro']]
+  const payOpts = [['efectivo','Efectivo'],['transferencia','Transferencia'],['tarjeta','Tarjeta / Datáfono'],['otro','Otro']].concat(myRole==='admin' ? [['caja_mayor','Caja mayor (admin)']] : [])
     .map(([v,l])=>`<option value="${v}" ${pm===v?'selected':''}>${l}</option>`).join('');
   const blank = (prefill && !pm) ? `<option value="" selected>— elegir —</option>` : '';
   const cat = prefill && prefill.categoryName ? categoriesFor('gastos').find(c=>c.name===prefill.categoryName) : null;
@@ -2668,6 +2706,7 @@ function openExpenseModal(prefill){
     <div style="display:flex;gap:6px"><input id="eAmount" type="number" placeholder="150000" value="${prefill && prefill.amount ? prefill.amount : ''}" style="flex:1"><button type="button" class="ghost" onclick="startVoiceInput('eAmount',true)">🎤</button></div>
     <label>Descripción (opcional)</label>
     <div style="display:flex;gap:6px"><input id="eDesc" placeholder="" value="${esc(prefill ? prefill.description : '')}" style="flex:1"><button type="button" class="ghost" onclick="startVoiceInput('eDesc')">🎤</button></div>
+    ${supplierPickerHtml('e')}
     <label>Método de pago</label>
     <select id="ePayMethod">${blank}${payOpts}</select>
     <label>Fecha</label><input id="eDate" type="date" value="${(prefill && prefill.date) || todayStr()}">
@@ -2689,9 +2728,11 @@ async function saveExpense(){
   if(!catInfo.categoryName) faltan.push('la categoría');
   if(!paymentMethod) faltan.push('el método de pago');
   if(faltan.length){ toast('Falta '+faltan.join(', ')+'.'); return; }
+  const sup = await resolveSupplier('e');
   const pendingId = completingPendingId;
   await db.collection('expenses').add({
     category: catInfo.categoryName, subcategory: catInfo.subcategoryName,
+    provider: sup.provider, supplierId: sup.supplierId,
     amount,
     description: document.getElementById('eDesc').value.trim(),
     date: document.getElementById('eDate').value || todayStr(),
@@ -2781,7 +2822,9 @@ function cashMajorTotals(){
     else if(m.type==='consignacion') con += m.amount||0;
     else if(m.type==='reintegro') rei += m.amount||0;
   });
-  return { ent, con, rei, efectivo: ent-rei, banco: con, total: ent+con-rei };
+  const pagosCM = state.expenses.filter(e=>e.paymentMethod==='caja_mayor').reduce((t,e)=>t+(e.amount||0),0)
+    + state.purchases.filter(p=>p.paymentMethod==='caja_mayor').reduce((t,p)=>t+(p.totalCost||0),0);
+  return { ent, con, rei, pagosCM, efectivo: ent-rei-pagosCM, banco: con, total: ent+con-rei-pagosCM };
 }
 
 function renderCashRegister(){
@@ -2799,7 +2842,7 @@ function renderCashRegister(){
   const payMismatch = (state.orders||[]).filter(o => o.paymentStatus==='pagado' && o.paymentMethod!=='datafono' && !(o.extraPayments&&o.extraPayments.length) && o.balanceDue==null && !o.mixed && Number(o.total)>0 && Math.abs((Number(o.paymentAmount)||0) - Number(o.total)) > 1);
   if(payMismatch.length) html += `<div class="card"><div class="item-name" style="color:var(--bad)">⚠️ Pagos que no coinciden con el total (${payMismatch.length})</div>
     <div class="item-meta">Revisa cada pedido con su comprobante y corrige el monto cobrado.</div>
-    ${payMismatch.map(o=>`<div class="row" style="margin-top:8px"><span class="item-meta">#${String(o.id).slice(0,5)} · ${String(o.customerName||o.spot||'').replace(/[<>&"']/g,'')} · total ${fmt(o.total)} · cobrado ${fmt(o.paymentAmount)}</span>${can('pagos.confirmar') ? `<button class="secondary" style="width:auto;padding:6px 12px;font-size:12.5px" onclick="openPaymentAdjust('${o.id}')">✏️ Ajustar</button>` : ''}</div>`).join('')}
+    ${payMismatch.map(o=>`<div class="row" style="margin-top:8px"><span class="item-meta">#${orderNo(o)} · ${String(o.customerName||o.spot||'').replace(/[<>&"']/g,'')} · total ${fmt(o.total)} · cobrado ${fmt(o.paymentAmount)}</span>${can('pagos.confirmar') ? `<button class="secondary" style="width:auto;padding:6px 12px;font-size:12.5px" onclick="openPaymentAdjust('${o.id}')">✏️ Ajustar</button>` : ''}</div>`).join('')}
   </div>`;
 
   if(!L){
@@ -3657,7 +3700,7 @@ function renderHistResults(){
     detailHtml = [...cur].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).map(o=>`
       <div class="row" style="padding:7px 0;border-bottom:1px solid var(--border);align-items:flex-start">
         <div>
-          <div class="item-name" style="font-size:13px">${o.customerName||o.spot||('Pedido #'+(o.id||'').slice(0,5))}</div>
+          <div class="item-name" style="font-size:13px">${o.customerName||o.spot||('Pedido #'+orderNo(o))}</div>
           <div class="item-meta">${o.createdAt?fmtTime(o.createdAt):''}${o.createdAt&&o.deliveredAt&&o.deliveredAt>=o.createdAt?' · total '+fmtDur(o.deliveredAt-o.createdAt):''}</div>
           <div class="item-meta">${(o.items||[]).map(it=>`${it.qty}× ${it.name}`).join(', ')}</div>
         </div>
@@ -4640,7 +4683,7 @@ initDb();
     if(o.ovenAt && o.readyAt) steps.push('horno '+clock(o.readyAt - o.ovenAt));
     return `<div class="kds-card${isFresh?' kds-fresh':''}" data-id="${o.id}" data-since="${since||''}" data-limit="${LIMIT_MIN[st]}">
       <div class="kds-card-top">
-        <span class="kds-num">#${escH((o.id||'').slice(0,5))}</span>
+        <span class="kds-num">#${escH(orderNo(o))}</span>
         <span class="kds-place">${escH(place)}</span>
       </div>
       ${who ? `<div class="kds-who">${who}</div>` : ''}
@@ -5093,7 +5136,7 @@ function orderTotalBreakHtml(sub, dsc){
       const url = await signedUrl(p.path);
       const card = document.createElement('div'); card.className = 'card';
       card.innerHTML = `
-        <div class="row"><div class="item-name">${fmt(o.paymentAmount||o.total)}</div><span class="item-meta">#${escH((o.id||'').slice(0,5))}</span></div>
+        <div class="row"><div class="item-name">${fmt(o.paymentAmount||o.total)}</div><span class="item-meta">#${escH(orderNo(o))}</span></div>
         <div class="item-meta">${escH(o.customerName || o.spot || '')} · ${o.paidAt ? fmtTime(o.paidAt) : ''} · registró ${escH(p.byName||'')}</div>
         <div class="item-meta">Referencia: <b>${escH(p.ref || '—')}</b></div>
         ${p.ai ? `<div class="item-meta">🤖 ${escH([p.ai.banco_app, p.ai.valor ? fmt(p.ai.valor) : '', p.ai.fecha, p.ai.hora].filter(Boolean).join(' · '))}${p.ai.destinatario_nombre ? ' · para '+escH(p.ai.destinatario_nombre) : ''}${p.ai.remitente_nombre ? ' · de '+escH(p.ai.remitente_nombre) : ''}</div>${checkHtml(checkPaymentProof(o, p.ai, p.ref))}` : '<div class="item-meta">Sin lectura con IA: revisa todo a mano.</div>'}
@@ -5664,7 +5707,7 @@ function orderTotalBreakHtml(sub, dsc){
     const hi = `Hola ${(o.customerName||'').split(' ')[0]}! 🍕 Tomates Pizza`;
     const items = (o.items||[]).map(it=>`- ${it.qty}x ${it.name}`).join('\n');
     const money = `${items}${o.discountAmount>0?'\nDescuento: −'+fmt(o.discountAmount):''}${o.deliveryFee?'\nDomicilio: '+fmt(Math.max(0,(o.deliveryFee||0)-(o.deliveryDiscount||0))):''}\nTotal: ${fmt(o.total)}`;
-    const id = '#'+(o.id||'').slice(0,5);
+    const id = '#'+orderNo(o);
     if(forced==='cancelado') return `${hi}. Tu pedido ${id} fue cancelado. Si tienes alguna duda, escríbenos por aquí.`;
     if(forced==='rechazado') return `${hi}. Lo sentimos, no podemos atender tu pedido ${id} en este momento.`;
     if(o.webStatus==='por_confirmar') return `${hi}. Recibimos tu pedido ${id}:\n${items}\nProductos: ${fmt(o.subtotal||o.total)}${o.orderType==='domicilio'?'\nEn un momento te confirmamos el valor del domicilio.':''}`;
