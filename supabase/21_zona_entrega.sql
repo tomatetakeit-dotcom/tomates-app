@@ -67,7 +67,7 @@ if typ not in ('domicilio','llevar','local') then raise exception 'Elige si es d
 if typ = 'local' and spot not in ('Mesa 1','Mesa 2','Mesa 3','Barra 1','Barra 2','Barra 3','Barra 4') then raise exception 'Mesa no válida'; end if;
 if name = '' then raise exception 'Escribe tu nombre'; end if;
 if typ <> 'local' and phone = '' and wa = '' then raise exception 'Escribe tu usuario de WhatsApp (@…) o tu celular'; end if;
-if typ = 'domicilio' and length(addr) < 6 then raise exception 'Escribe la torre, el apartamento y la urbanización'; end if;
+
 if typ = 'domicilio' and not public.validar_zona_entrega(lat, lng) then
 raise exception 'Tu ubicación está fuera de nuestra zona de domicilio. Puedes pedir para recoger en el local o escribirnos por WhatsApp.';
 end if;
