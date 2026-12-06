@@ -196,7 +196,7 @@ initMap();
   }
   let pin = null, pinMap = null, pinMarker = null, pinAcc = null;
 const ZONE_CENTER = [6.1515, -75.6005];
-function setPin(ll, acc){ pin = { lat: +ll.lat.toFixed(7), lng: +ll.lng.toFixed(7) }; pinAcc = acc || null; if(pinAcc && pinAcc > 50){ document.getElementById('fPinTxt').textContent = 'Precisión baja (±' + Math.round(pinAcc) + ' m). Arrastra el marcador hasta tu puerta.'; return; } const t = document.getElementById('fPinTxt'); if(t) t.textContent = 'Punto marcado ✓'; }
+function zonaCheck(ll){ var lat=+ll.lat.toFixed(7), lng=+ll.lng.toFixed(7); window.zonaOk=null; var hint=document.getElementById('fPinTxt'); if(!hint) return; var m=document.getElementById('zonaMsg'); if(!m){ m=document.createElement('div'); m.id='zonaMsg'; m.style.cssText='font-weight:700;margin-top:6px'; hint.parentNode.insertBefore(m, hint.nextSibling); } m.textContent='Verificando tu zona…'; sb.rpc('validar_zona_entrega', {p_lat: lat, p_lng: lng}).then(function(r){ if(r.error){ m.textContent=''; return; } window.zonaOk=!!r.data; m.style.color=window.zonaOk?'#15803d':'#b91c1c'; m.textContent=window.zonaOk?'Estás dentro de nuestra zona de domicilio ✓':'Tu ubicación está fuera de nuestra zona de domicilio. Puedes recoger en el local o escribirnos por WhatsApp.'; }); } function setPin(ll, acc){ zonaCheck(ll); return setPinBase(ll, acc); } function setPinBase(ll, acc){ pin = { lat: +ll.lat.toFixed(7), lng: +ll.lng.toFixed(7) }; pinAcc = acc || null; if(pinAcc && pinAcc > 50){ document.getElementById('fPinTxt').textContent = 'Precisión baja (±' + Math.round(pinAcc) + ' m). Arrastra el marcador hasta tu puerta.'; return; } const t = document.getElementById('fPinTxt'); if(t) t.textContent = 'Punto marcado ✓'; }
 function initMap(){
 const box = document.getElementById('fMap');
 if(!box || typeof L === 'undefined') return;
@@ -268,23 +268,4 @@ function keep(){
 </body>
 </html>
 
-<script>
-/* Validación de zona de entrega antes de enviar: marca el pin y consulta la zona. */
-(function(){
-  var _setPinZona = setPin;
-  setPin = function(ll, acc){
-    _setPinZona(ll, acc);
-    window.zonaOk = null;
-    var hint = document.getElementById('fPinTxt');
-    if (!pin) return;
-    if (hint) hint.textContent = 'Verificando tu zona…';
-    sb.rpc('validar_zona_entrega', { p_lat: pin.lat, p_lng: pin.lng }).then(function(r){
-      if (r.error) { if (hint) hint.textContent = 'Ubicación marcada. Revisaremos la zona al enviar.'; return; }
-      window.zonaOk = !!r.data;
-      if (hint) hint.textContent = window.zonaOk
-        ? 'Estás dentro de nuestra zona de domicilio ✓'
-        : 'Tu ubicación está fuera de nuestra zona de domicilio. Puedes recoger en el local o escribirnos por WhatsApp.';
-    });
-  };
-})();
-</script>
+
