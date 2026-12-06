@@ -267,3 +267,24 @@ function keep(){
 </script>
 </body>
 </html>
+
+<script>
+/* Validación de zona de entrega antes de enviar: marca el pin y consulta la zona. */
+(function(){
+  var _setPinZona = setPin;
+  setPin = function(ll, acc){
+    _setPinZona(ll, acc);
+    window.zonaOk = null;
+    var hint = document.getElementById('fPinTxt');
+    if (!pin) return;
+    if (hint) hint.textContent = 'Verificando tu zona…';
+    sb.rpc('validar_zona_entrega', { p_lat: pin.lat, p_lng: pin.lng }).then(function(r){
+      if (r.error) { if (hint) hint.textContent = 'Ubicación marcada. Revisaremos la zona al enviar.'; return; }
+      window.zonaOk = !!r.data;
+      if (hint) hint.textContent = window.zonaOk
+        ? 'Estás dentro de nuestra zona de domicilio ✓'
+        : 'Tu ubicación está fuera de nuestra zona de domicilio. Puedes recoger en el local o escribirnos por WhatsApp.';
+    });
+  };
+})();
+</script>
