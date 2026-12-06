@@ -93,11 +93,20 @@
 
   /* ---------- 2) Revisión ---------- */
   const num = (v)=> Math.round(Number(String(v==null?'':v).replace(/[^0-9.,-]/g,'').replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.'))||0);
+  const nitDigits = (v)=> String(v||'').replace(/\D/g,'');
+  window.matchSupplierId = function(name, nit){
+    const list = state.suppliers||[], nd = nitDigits(nit);
+    if(nd.length>=6){ const byNit = list.find(s=>{ const sd = nitDigits(s.nit); return sd && (sd===nd || (sd.length===nd.length && sd.slice(0,-1)===nd.slice(0,-1))); }); if(byNit) return byNit.id; }
+    const n = supNorm(name); if(!n) return null;
+    const byName = list.find(s=>supNorm(s.name)===n); return byName ? byName.id : null;
+  };
   window.startInvoiceReview = function(d){
     inv = inv || { blob:null, data:null, ai:false };
     d = d || {};
     const pm = { efectivo:'efectivo', transferencia:'transferencia', tarjeta:'tarjeta', credito:'otro' }[d.metodo_pago] || 'efectivo';
     inv.head = { supplier: d.proveedor||'', nit: d.nit||'', number: d.numero||'', date: /^\d{4}-\d{2}-\d{2}$/.test(d.fecha||'') ? d.fecha : todayStr(), pay: pm, total: num(d.total) };
+    inv.head.supplierId = matchSupplierId(inv.head.supplier, inv.head.nit);
+    { const mt = (state.suppliers||[]).find(s=>s.id===inv.head.supplierId); if(mt){ inv.head.supplier = mt.name; if(mt.nit) inv.head.nit = mt.nit; } }
     const ingIds = new Set(state.ingredients.map(i=>i.id));
     const cats = categoriesFor('gastos').map(c=>c.name);
     inv.lines = (Array.isArray(d.lineas) ? d.lineas : []).map(l=>{
@@ -146,13 +155,15 @@
       <h3>Revisar factura</h3>
       ${inv.ai ? '<div class="banner">La IA llenó estos datos. Revísalos: lo que guardes entra a compras, inventario y gastos.</div>' : ''}
       <div class="grid2">
-        <div><label>Proveedor</label><input id="ivSup" value="${escH(h.supplier)}" oninput="invHead('supplier',this.value)"></div>
+        <div><label>Proveedor</label><input id="ivSup" value="${escH(h.supplier)}" oninput="invPickSupplier(this.value)"></div>
+        <div><label>Elegir proveedor registrado</label><select id="ivSupSel" onchange="invSelSupplier(this.value)"><option value="">— elegir —</option>${[...(state.suppliers||[])].sort((a,b)=>String(a.name).localeCompare(String(b.name))).map(s=>`<option value="${escH(s.id)}" ${s.id===h.supplierId?'selected':''}>${escH(s.name)}${s.nit?' · NIT '+escH(s.nit):''}</option>`).join('')}</select></div>
         <div><label>NIT</label><input id="ivNit" value="${escH(h.nit)}" oninput="invHead('nit',this.value)"></div>
         <div><label>Número de factura</label><input id="ivNum" value="${escH(h.number)}" oninput="invHead('number',this.value)"></div>
         <div><label>Fecha de compra</label><input id="ivDate" type="date" value="${escH(h.date)}" oninput="invHead('date',this.value)"></div>
         <div><label>Forma de pago</label><select id="ivPay" onchange="invHead('pay',this.value)">${PAY.map(([v,t])=>`<option value="${v}" ${h.pay===v?'selected':''}>${t}</option>`).join('')}</select></div>
         <div><label>Total de la factura</label><input id="ivTotal" type="number" inputmode="numeric" value="${h.total||''}" oninput="invHead('total',this.value)"></div>
       </div>
+      ${h.supplierId ? '' : '<div class="item-meta" style="color:var(--bad);font-weight:700">Proveedor no reconocido por NIT ni nombre: elígelo en la lista.</div>'}
       <h3 class="section-title" style="font-size:18px;margin-top:14px">Líneas</h3>
       <div id="ivLines">${inv.lines.map(lineHtml).join('')}</div>
       <button class="ghost" style="width:100%" onclick="invAdd()">＋ Agregar línea</button>
@@ -165,6 +176,8 @@
     renderSum();
     modalBg.classList.add('open');
   }
+  window.invSelSupplier = (id)=>{ const s=(state.suppliers||[]).find(x=>x.id===id); inv.head.supplierId = s ? s.id : null; if(s){ inv.head.supplier = s.name; if(s.nit) inv.head.nit = s.nit; } renderReview(); };
+  window.invPickSupplier = (v)=>{ inv.head.supplier = v; inv.head.supplierId = matchSupplierId(v, ''); const sel=document.getElementById('ivSupSel'); if(sel) sel.value = inv.head.supplierId || ''; };
   window.invHead = (k, v)=>{ inv.head[k] = k==='total' ? (Number(v)||0) : v; if(k==='total') renderSum(); };
   window.invSet = (i, k, v, rerender)=>{ inv.lines[i][k] = (k==='amount') ? (Number(v)||0) : v; if(rerender){ keepHead(); renderReview(); } else if(k==='amount') renderSum(); };
   window.invDel = (i)=>{ keepHead(); inv.lines.splice(i,1); renderReview(); };
@@ -184,6 +197,8 @@
       if(l.kind==='gasto' && !l.cat) return err(`Línea ${i+1}: elige la categoría del gasto.`);
     }
     if(!h.date) return err('Escribe la fecha de la factura.');
+    const supplierId = h.supplierId || matchSupplierId(h.supplier, h.nit);
+    if(!supplierId) return err('Elige el proveedor de la lista: no se reconoció por NIT ni por nombre.');
     const { diff } = sums();
     if(h.total && Math.abs(diff) > Math.max(100, h.total*0.01)){
       if(!(await askConfirm(`Las líneas suman ${fmt(h.total - diff)} y la factura dice ${fmt(h.total)}. ¿Guardar de todas formas?`, 'Guardar'))) return;
@@ -207,18 +222,18 @@
           const ing = state.ingredients.find(x=>x.id===l.ing);
           const id = await TOM.rpc('register_purchase', { p_data: {
             ingredientId: l.ing, ingredientName: ing ? ing.name : '', unit: ing ? ing.unit : '',
-            qty: Number(l.qty), totalCost: Number(l.amount), provider: h.supplier, date: h.date, paymentMethod: h.pay,
+            qty: Number(l.qty), totalCost: Number(l.amount), provider: h.supplier, supplierId, date: h.date, paymentMethod: h.pay,
             category: 'Factura', subcategory: '', invoiceNumber: h.number, note: l.desc } });
           purchase_ids.push(String(id||''));
         } else {
           const r = await db.collection('expenses').add({ category: l.cat, subcategory: '', amount: Number(l.amount),
-            description: [l.desc, ref].filter(Boolean).join(' — '), date: h.date, paymentMethod: h.pay, invoiceNumber: h.number });
+            description: [l.desc, ref].filter(Boolean).join(' — '), date: h.date, paymentMethod: h.pay, invoiceNumber: h.number, supplierId });
           expense_ids.push(String((r && r.id) || ''));
         }
       }
       const { error: e2 } = await sb.from('invoices').insert({ supplier: h.supplier, supplier_nit: h.nit, number: h.number, invoice_date: h.date,
         total: Number(h.total)||lines.reduce((a,l)=>a+Number(l.amount),0), payment_method: h.pay, image_path, read_by_ai: !!inv.ai,
-        data: { leido: inv.data || null, lineas: inv.lines }, purchase_ids: purchase_ids.filter(Boolean), expense_ids: expense_ids.filter(Boolean) });
+        data: { leido: inv.data || null, lineas: inv.lines, supplierId }, purchase_ids: purchase_ids.filter(Boolean), expense_ids: expense_ids.filter(Boolean) });
       if(e2) throw new Error(TOM.friendly(e2));
       closeModal(); inv = null;
       toast(`Factura contabilizada: ${purchase_ids.length} compra${purchase_ids.length===1?'':'s'} y ${expense_ids.length} gasto${expense_ids.length===1?'':'s'}`, 'ok');
