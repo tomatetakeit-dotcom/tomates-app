@@ -176,7 +176,7 @@
         ${!mesa && type==='domicilio' ? `<label>Marca tu ubicación en el mapa *</label>
 <div id="fMap" style="height:260px;border-radius:12px;border:1.5px solid var(--line);margin-top:6px"></div>
 <div class="seg" style="margin-top:8px"><button type="button" class="chip" id="fGeo">📍 Usar mi ubicación</button><span class="hint" id="fPinTxt">Toca el mapa donde está tu casa</span></div>
-<label for="fAddr">Torre, apartamento y urbanización *</label><input id="fAddr" autocomplete="street-address" maxlength="200" placeholder="Ej: T4 906, Villa Romera Campestre" value="${esc(me.address)}">
+<label for="fAddr">Torre, apartamento y urbanización (opcional)</label><input id="fAddr" autocomplete="street-address" maxlength="200" placeholder="Ej: T4 906, Villa Romera Campestre" value="${esc(me.address)}">
           <div class="hint">El valor del domicilio te lo confirmamos por WhatsApp.</div>` : ''}
         <label for="fNote">Notas (opcional)</label><textarea id="fNote" maxlength="300" placeholder="Ej: sin cebolla, salsas aparte"></textarea>
         <label for="fPay">¿Cómo vas a pagar?</label>
@@ -240,7 +240,7 @@ function keep(){
       if(!wa && !phone) return err('Escribe tu usuario de WhatsApp o tu celular para avisarte.', 'fWa');
     }
     if(type==='domicilio' && !pin) return err('Marca tu ubicación en el mapa.');
-if(type==='domicilio' && me.address.length < 6) return err('Escribe la torre, el apartamento y la urbanización.', 'fAddr');
+
     sending = true; const btn = $('#fSend'); btn.disabled = true; btn.textContent = 'Enviando…';
     const payload = { type, spot: mesa, lat: (type==='domicilio' && pin) ? pin.lat : null, lng: (type==='domicilio' && pin) ? pin.lng : null, name: me.name, waUser: type==='local' ? '' : wa, phone: type==='local' ? '' : phone, address: type==='domicilio' ? me.address : '', note: $('#fNote').value.trim(), pay: me.pay,
       items: cart.map(l=> l.type==='mitad' ? { type:'mitad', a:l.a, b:l.b, qty:l.qty } : { productId:l.productId, qty:l.qty }) };
@@ -251,7 +251,7 @@ if(type==='domicilio' && me.address.length < 6) return err('Escribe la torre, el
   }
   function done(r, p){
     const lines = (r.items||[]).map(i=>`- ${i.qty}x ${i.name} (${fmt(i.price*i.qty)})`).join('\n');
-    const where = p.type==='local' ? `En el local: ${p.spot}` : p.type==='llevar' ? 'Para recoger en el local' : `Domicilio a: ${p.address}`;
+    const where = p.type==='local' ? `En el local: ${p.spot}` : p.type==='llevar' ? 'Para recoger en el local' : `Domicilio${p.address ? " a: " + p.address : " (ubicación en el mapa)"}`;
     const payTxt = { efectivo:'Efectivo', qr:'Transferencia / QR', datafono:'Tarjeta' }[p.pay] || '';
     const msg = `Hola Tomates Pizza 🍕, acabo de hacer el pedido #${r.short} en la página:\n${lines}\nProductos: ${fmt(r.subtotal)}\n${where}\nNombre: ${p.name}${p.waUser?'\nWhatsApp: '+p.waUser:''}${p.phone?'\nCelular: '+p.phone:''}\nPago: ${payTxt}${p.note?'\nNota: '+p.note:''}${p.type==='domicilio'?'\n¿Cuánto vale el domicilio?':''}`;
     const wa = biz.whatsapp ? `https://wa.me/${encodeURIComponent(biz.whatsapp)}?text=${encodeURIComponent(msg)}` : '';
