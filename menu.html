@@ -28,8 +28,9 @@
   .pill.on { background:var(--ok); color:#fff; } .pill.off { background:var(--red); color:#111; }
   .msg { max-width:720px; margin:0 auto; padding:0 16px 12px; color:#ddd; font-size:14px; }
   .banner { background:#fff3f3; color:#111; border-left:4px solid var(--red); padding:10px 12px; border-radius:8px; margin:14px 0; font-size:14.5px; }
-  .cats { position:sticky; top:0; z-index:5; background:var(--bg); display:flex; gap:8px; overflow-x:auto; padding:12px 0 10px; scrollbar-width:none; }
-  .cats::-webkit-scrollbar { display:none; }
+  .cats { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; padding:12px 0 6px; }
+  .cats .chip { min-height:64px; border-radius:14px; padding:10px 12px; text-align:left; display:flex; flex-direction:column; justify-content:center; gap:2px; font-size:15px; }
+  .cats .chip small { font-weight:500; font-size:12px; opacity:.8; }
   .chip { flex:0 0 auto; min-height:40px; padding:0 14px; border-radius:999px; border:1.5px solid var(--line); background:var(--paper); color:var(--ink); font-weight:700; font-size:14px; }
   .chip.on { background:var(--red); border-color:var(--red); color:#111; }
   .sec h2 { font-size:22px; margin:18px 0 8px; }
@@ -122,7 +123,7 @@
 
   function render(){
     const cs = cats();
-    $('#cats').innerHTML = cs.map(c=>`<button type="button" class="chip${cat===c?' on':''}" data-c="${esc(c)}">${esc(c)}</button>`).join('');
+    $('#cats').innerHTML = cs.map(c=>{ const n = menu.filter(p=>p.category===c).length; return `<button type="button" class="chip${cat===c?' on':''}" data-c="${esc(c)}">${esc(c)}<small>${n} ${n===1?'producto':'productos'}</small></button>`; }).join('');
     $('#cats').querySelectorAll('.chip').forEach(b=>b.onclick=()=>{ cat = b.dataset.c; const el = document.getElementById('sec-'+cs.indexOf(cat)); if(el) el.scrollIntoView({ behavior:'smooth', block:'start' }); render(); });
     $('#menu').innerHTML = cs.map((c,i)=>`<section class="sec" id="sec-${i}"><h2>${esc(c)}</h2>${menu.filter(p=>p.category===c).map(p=>{
       const q = qtyOf(p.id);
